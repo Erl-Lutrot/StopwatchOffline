@@ -3,9 +3,20 @@
 
   let state = 'default'; // default | running | stopped
   let elapsed = 0;
-  let accumulated = 0;
-  let startedAt = 0;
+  let currentLap = 0;
   let laps = [];
+  let nativeMode = false;
+
+  // Native snapshots are used as an accurate source of truth. Between
+  // snapshots, requestAnimationFrame interpolates locally for smooth
+  // centisecond updates in the UI.
+  let nativeElapsedAtSnapshot = 0;
+  let nativeLapAtSnapshot = 0;
+  let nativeSnapshotAt = performance.now();
+
+  // Browser-only fallback state (the Android APK uses the native source).
+  let fallbackAccumulated = 0;
+  let fallbackStartedAt = 0;
   let animationId = null;
 
   const mainTime = document.getElementById('time-main');
@@ -25,22 +36,31 @@
     return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centiseconds).padStart(2, '0')}`;
   }
 
-  function liveElapsed() {
-    return state === 'running' ? accumulated + (Date.now() - startedAt) : elapsed;
+  function hasNativeBridge() {
+    return Boolean(window.Android && typeof window.Android.getStopwatchState === 'function');
   }
 
-  function setKeepScreenOn(running) {
-    try {
-      if (window.Android && typeof window.Android.setStopwatchRunning === 'function') {
-        window.Android.setStopwatchRunning(running);
-      }
-    } catch (_) {
-      // The stopwatch still works if the bridge is unavailable.
+  function liveElapsed() {
+    if (state !== 'running') return elapsed;
+
+    if (nativeMode) {
+      return nativeElapsedAtSnapshot + (performance.now() - nativeSnapshotAt);
     }
+
+    return fallbackAccumulated + (Date.now() - fallbackStartedAt);
+  }
+
+  function liveCurrentLap() {
+    if (state !== 'running') return currentLap;
+
+    if (nativeMode) {
+      return nativeLapAtSnapshot + (performance.now() - nativeSnapshotAt);
+    }
+
+    return laps.length > 0 ? liveElapsed() - laps[0].liveAtCreation : liveElapsed();
   }
 
   function renderTime() {
-    elapsed = liveElapsed();
     const [main, centi] = formatTime(elapsed).split('.');
     mainTime.textContent = main;
     centiTime.textContent = `.${centi}`;
@@ -91,54 +111,129 @@
   }
 
   function tick() {
-    if (state !== 'running') return;
+    if (state !== 'running') {
+      animationId = null;
+      return;
+    }
+
+    elapsed = liveElapsed();
+    currentLap = liveCurrentLap();
     renderTime();
     updateLapDurations();
     animationId = requestAnimationFrame(tick);
+  }
+
+  function updateAnimationState() {
+    if (state === 'running') {
+      if (animationId === null) {
+        animationId = requestAnimationFrame(tick);
+      }
+    } else if (animationId !== null) {
+      cancelAnimationFrame(animationId);
+      animationId = null;
+    }
+  }
+
+  function renderAll() {
+    renderTime();
+    renderControls();
+    renderLaps();
+    updateLapDurations();
+    updateAnimationState();
+  }
+
+  function syncFromNative() {
+    if (!hasNativeBridge()) return false;
+
+    try {
+      const snapshot = JSON.parse(window.Android.getStopwatchState());
+      const nextLaps = snapshot.laps || [];
+      const lapsChanged = JSON.stringify(laps) !== JSON.stringify(nextLaps);
+      const stateChanged = state !== snapshot.state;
+
+      nativeMode = true;
+      state = snapshot.state;
+      elapsed = Number(snapshot.elapsed || 0);
+      currentLap = Number(snapshot.currentLap || 0);
+      laps = nextLaps;
+
+      nativeElapsedAtSnapshot = elapsed;
+      nativeLapAtSnapshot = currentLap;
+      nativeSnapshotAt = performance.now();
+
+      renderTime();
+      if (stateChanged) renderControls();
+      if (lapsChanged) renderLaps();
+      updateLapDurations();
+      updateAnimationState();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   function start() {
     if (state === 'running') return;
-    startedAt = Date.now();
+
+    if (hasNativeBridge()) {
+      window.Android.startStopwatch();
+      setTimeout(syncFromNative, 40);
+      return;
+    }
+
+    fallbackStartedAt = Date.now();
     state = 'running';
-    setKeepScreenOn(true);
     renderControls();
-    cancelAnimationFrame(animationId);
-    animationId = requestAnimationFrame(tick);
+    updateAnimationState();
   }
 
   function stop() {
     if (state !== 'running') return;
-    accumulated += Date.now() - startedAt;
-    elapsed = accumulated;
+
+    if (nativeMode && hasNativeBridge()) {
+      window.Android.stopStopwatch();
+      setTimeout(syncFromNative, 40);
+      return;
+    }
+
+    fallbackAccumulated += Date.now() - fallbackStartedAt;
+    elapsed = fallbackAccumulated;
+    currentLap = laps.length > 0 ? elapsed - laps[0].liveAtCreation : elapsed;
     state = 'stopped';
-    setKeepScreenOn(false);
-    cancelAnimationFrame(animationId);
-    renderTime();
-    renderControls();
-    updateLapDurations();
+    renderAll();
   }
 
   function reset() {
+    if (nativeMode && hasNativeBridge()) {
+      window.Android.resetStopwatch();
+      setTimeout(syncFromNative, 40);
+      return;
+    }
+
     state = 'default';
     elapsed = 0;
-    accumulated = 0;
-    startedAt = 0;
+    currentLap = 0;
+    fallbackAccumulated = 0;
+    fallbackStartedAt = 0;
     laps = [];
-    setKeepScreenOn(false);
-    cancelAnimationFrame(animationId);
-    renderTime();
-    renderControls();
-    renderLaps();
+    renderAll();
   }
 
   function addLap() {
     if (state !== 'running') return;
+
+    if (nativeMode && hasNativeBridge()) {
+      window.Android.addLap();
+      setTimeout(syncFromNative, 40);
+      return;
+    }
+
     elapsed = liveElapsed();
     laps.unshift({
       number: laps.length + 1,
       liveAtCreation: elapsed
     });
+    currentLap = 0;
     renderLaps();
   }
 
@@ -148,13 +243,13 @@
   lapButton.addEventListener('click', addLap);
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) {
-      renderTime();
-      updateLapDurations();
-    }
+    if (!document.hidden) syncFromNative();
   });
 
-  renderTime();
-  renderControls();
-  renderLaps();
+  renderAll();
+  syncFromNative();
+
+  // This periodic snapshot corrects any drift and captures actions performed
+  // from the notification. The visible timer itself is animated every frame.
+  setInterval(syncFromNative, 500);
 })();

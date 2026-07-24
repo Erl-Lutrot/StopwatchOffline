@@ -2,7 +2,9 @@
 
 **A precision-focused stopwatch app designed for dark mode, featuring intuitive time tracking, lap logging, and seamless performance management.**
 
-**To jest niezależna aplikacja Android.** Początkowo wygenerowana w wersji webowej przez Base44. Ta wersja zawierała jednak wiele zbędnych czynników (puste template'y `.jsx` np do logowania czy połączenia z serwerem) wynikających ze sposobu generowania projeku, więc musiała zostać poprawiona wedle potrzeb. Obecnie aplikacja nie ma nawet uprawnienia do Internetu. Interfejs jest zapisany wewnątrz APK.
+**To jest niezależna aplikacja Android.** Początkowo wygenerowana w wersji webowej przez Base44. Ta wersja miała jednak mocno ograniczoną funkcjonalność oraz zawierała wiele zbędnych czynników (puste template'y `.jsx` np do logowania czy połączenia z serwerem) wynikających ze sposobu generowania projeku, więc musiała zostać poprawiona wedle potrzeb. Obecnie aplikacja nie ma uprawnienia do Internetu. 
+
+**Interfejs wraz ze stanem stopera i listą okrążeń są zapisywane lokalnie wewnątrz APK.**
 
 ## Cel i działanie
 
@@ -20,6 +22,24 @@ Stoper może znajdować się w 3 stanach:
 - State 3 - Stopped: Stopwatched is paused upon pressing STOP when in State 2. Visible: 
    - Again available green START button (resuming the time to State 2),
    - Red RESET button (rollback to State 1) in place of STOP button.
+
+### Preventing unexpected app closure
+
+- Zwykłe zamknięcie aplikacji lub usunięcie jej z listy ostatnich aplikacji nie zatrzymuje działania stopera, co umożliwia normalne korzystanie z telefonu z włączonym stoperem w tle.
+- Czas jest dalej liczony również po zgaszeniu/zablokowaniu ekranu.
+- Podczas pracy działa usługa pierwszoplanowa (foreground service).
+
+Polecenie 'Force stop' w ustawieniach Androida zatrzymuje każdą  aplikację i jej usługi - aplikacja nie może tego obejść.
+
+### Notifications
+
+Powiadomienie o działającym stoperze:
+- Pokazuje czas całkowity i czas bieżącego okrążenia (Lap).
+- Jest wyświetlane w Notification Bar oraz na Lock Screen.
+- Jest widoczne zarówno przy stanie Running jak i Stopped.
+- Zależnie od stanu zawiera przyciski: Lap & Stop / Start & Reset
+
+Implemented notifications allow the user to glance at the elapsed time or quickly interact with stopwatch without necessity of returning to the app or unlocking the device.
 
 ## Tutorial instalacji na smartfonie
 
@@ -50,5 +70,7 @@ Stoper może znajdować się w 3 stanach:
 - Minimalny Android: 6.0 (API 23)
 - Target SDK: 36
 - Google Play ani konto deweloperskie nie są potrzebne.
+- Na Androidzie 13+ w celu pełnej funkcjonalności trzeba **zezwolić na powiadomienia**.
+- Dla aplikacji ustawić tryb powiadomień na Default (zamiast Silent), albo zezwolić na ekranie blokady 'Show silent notification'.
 - Kod aplikacji: `app/src/main/assets/`
 - Kod Android: `app/src/main/java/com/example/stopwatchoffline/MainActivity.java`
