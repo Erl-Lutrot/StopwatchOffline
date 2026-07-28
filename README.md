@@ -12,16 +12,21 @@ Aplikacja stworzona w celach prywatnych ze względu na nieudolność stopera w s
 
 Stoper może znajdować się w 3 stanach:
 
-- State 1 - Default: Time at 0:00. Green START button visible.
+- State 1 - Default: Time at 0:00:00. Green START button visible.
 
 - State 2 - Running: Time is counting up. Visible: 
    - Unavailable START button,
    - Red STOP button (pausing the stopwatch),
-   - LAP button, which when pressed: the new record is created and displayed (containing lap number, what stopwatch time it was created at and how much time since its creation has passed).
+   - LAP button (animated), which when pressed: a new Lap record is created and addded to the Lap table*.
 
 - State 3 - Stopped: Stopwatched is paused upon pressing STOP when in State 2. Visible: 
    - Again available green START button (resuming the time to State 2),
    - Red RESET button (rollback to State 1) in place of STOP button.
+
+***Lap table** contains Lap records consisting of three parameters:
+- individual lap number (#), 
+- creation time (since the first START),
+- the duration of a given lap (records of the completed laps store static time while current lap's time is live).
 
 ### Preventing unexpected app closure
 
@@ -35,6 +40,7 @@ Polecenie 'Force stop' w ustawieniach Androida zatrzymuje każdą  aplikację i 
 
 Powiadomienie o działającym stoperze:
 - Pokazuje czas całkowity i czas bieżącego okrążenia (Lap).
+- Jeżeli total_time < 1h to czas pokazywany w powiadomieniu ma format MM:SS (bez 'godziny') 
 - Jest wyświetlane w Notification Bar oraz na Lock Screen.
 - Jest widoczne zarówno przy stanie Running jak i Stopped.
 - Zależnie od stanu zawiera przyciski: Lap & Stop / Start & Reset

@@ -28,12 +28,31 @@
   const lapsSection = document.getElementById('laps-section');
   const lapsList = document.getElementById('laps-list');
 
-  function formatTime(ms) {
+  function splitTime(ms) {
     const totalMs = Math.max(0, ms);
-    const minutes = Math.floor(totalMs / 60000);
+    const hours = Math.floor(totalMs / 3600000);
+    const minutes = Math.floor((totalMs % 3600000) / 60000);
     const seconds = Math.floor((totalMs % 60000) / 1000);
     const centiseconds = Math.floor((totalMs % 1000) / 10);
-    return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centiseconds).padStart(2, '0')}`;
+    return { hours, minutes, seconds, centiseconds };
+  }
+
+  // The main display always reserves an hour position, so the layout does not
+  // jump at 59:59 -> 1:00:00.
+  function formatMainTime(ms) {
+    const { hours, minutes, seconds } = splitTime(ms);
+    return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  }
+
+  function formatDetailedTime(ms) {
+    const { hours, minutes, seconds, centiseconds } = splitTime(ms);
+    const fraction = String(centiseconds).padStart(2, '0');
+
+    if (hours > 0) {
+      return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${fraction}`;
+    }
+
+    return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${fraction}`;
   }
 
   function hasNativeBridge() {
@@ -61,9 +80,9 @@
   }
 
   function renderTime() {
-    const [main, centi] = formatTime(elapsed).split('.');
-    mainTime.textContent = main;
-    centiTime.textContent = `.${centi}`;
+    const { centiseconds } = splitTime(elapsed);
+    mainTime.textContent = formatMainTime(elapsed);
+    centiTime.textContent = `.${String(centiseconds).padStart(2, '0')}`;
   }
 
   function renderControls() {
@@ -77,11 +96,25 @@
     resetButton.classList.toggle('hidden', !stopped);
   }
 
+  function lapDurationAt(index) {
+    const mark = Number(laps[index]?.liveAtCreation || 0);
+
+    // The newest row is the current lap and keeps counting.
+    if (index === 0) {
+      return Math.max(0, elapsed - mark);
+    }
+
+    // Every older row ends exactly when the next Lap mark was created.
+    const nextMark = Number(laps[index - 1]?.liveAtCreation || mark);
+    return Math.max(0, nextMark - mark);
+  }
+
   function renderLaps() {
     lapsSection.classList.toggle('hidden', laps.length === 0);
     lapsList.innerHTML = '';
 
-    for (const lap of laps) {
+    laps.forEach((lap, index) => {
+      const isCurrent = index === 0;
       const row = document.createElement('div');
       row.className = 'lap-row';
 
@@ -91,23 +124,26 @@
 
       const created = document.createElement('span');
       created.className = 'lap-time';
-      created.textContent = formatTime(lap.liveAtCreation);
+      created.textContent = formatDetailedTime(lap.liveAtCreation);
 
-      const onFor = document.createElement('span');
-      onFor.className = 'lap-onfor';
-      onFor.dataset.lapAt = String(lap.liveAtCreation);
-      onFor.textContent = formatTime(elapsed - lap.liveAtCreation);
+      const duration = document.createElement('span');
+      duration.className = `lap-duration ${isCurrent ? 'current' : 'completed'}`;
+      if (isCurrent) {
+        duration.dataset.lapAt = String(lap.liveAtCreation);
+      }
+      duration.textContent = formatDetailedTime(lapDurationAt(index));
 
-      row.append(number, created, onFor);
+      row.append(number, created, duration);
       lapsList.appendChild(row);
-    }
+    });
   }
 
-  function updateLapDurations() {
-    document.querySelectorAll('.lap-onfor').forEach((element) => {
-      const lapAt = Number(element.dataset.lapAt || 0);
-      element.textContent = formatTime(elapsed - lapAt);
-    });
+  function updateCurrentLapDuration() {
+    const element = document.querySelector('.lap-duration.current');
+    if (!element) return;
+
+    const lapAt = Number(element.dataset.lapAt || 0);
+    element.textContent = formatDetailedTime(Math.max(0, elapsed - lapAt));
   }
 
   function tick() {
@@ -119,7 +155,7 @@
     elapsed = liveElapsed();
     currentLap = liveCurrentLap();
     renderTime();
-    updateLapDurations();
+    updateCurrentLapDuration();
     animationId = requestAnimationFrame(tick);
   }
 
@@ -138,7 +174,7 @@
     renderTime();
     renderControls();
     renderLaps();
-    updateLapDurations();
+    updateCurrentLapDuration();
     updateAnimationState();
   }
 
@@ -164,7 +200,7 @@
       renderTime();
       if (stateChanged) renderControls();
       if (lapsChanged) renderLaps();
-      updateLapDurations();
+      updateCurrentLapDuration();
       updateAnimationState();
       return true;
     } catch (_) {
@@ -219,8 +255,17 @@
     renderAll();
   }
 
+  function animateLapButton() {
+    lapButton.classList.remove('lap-pulse');
+    // Force a reflow so repeated taps restart the animation.
+    void lapButton.offsetWidth;
+    lapButton.classList.add('lap-pulse');
+  }
+
   function addLap() {
     if (state !== 'running') return;
+
+    animateLapButton();
 
     if (nativeMode && hasNativeBridge()) {
       window.Android.addLap();
@@ -241,6 +286,7 @@
   stopButton.addEventListener('click', stop);
   resetButton.addEventListener('click', reset);
   lapButton.addEventListener('click', addLap);
+  lapButton.addEventListener('animationend', () => lapButton.classList.remove('lap-pulse'));
 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) syncFromNative();
